@@ -109,10 +109,19 @@ class TagOptions:
     # elements).
     swallow_trailing_newline = False
 
+    # True if this tag must have a matching closing tag to be rendered; unmatched
+    # opening (and closing) tags are output as literal text. None means use the
+    # parser's strict setting. Ignored for standalone, same_tag_closes, and
+    # newline_closes tags, which never require a closing tag.
+    require_close = None
+
     def __init__(self, tag_name, **kwargs):
         self.tag_name = tag_name
         for attr, value in list(kwargs.items()):
-            setattr(self, attr, bool(value))
+            if attr == "require_close" and value is None:
+                setattr(self, attr, None)
+            else:
+                setattr(self, attr, bool(value))
 
 
 class Parser:
@@ -154,7 +163,9 @@ class Parser:
         default_context=None,
         max_tag_depth=None,
         url_template='<a rel="nofollow" href="{href}">{text}</a>',
+        strict=False,
     ):
+        self.strict = strict
         self.tag_opener = tag_opener
         self.tag_closer = tag_closer
         self.newline = newline
@@ -543,14 +554,28 @@ class Parser:
             tokens.extend(tl)
         return tokens
 
+    def _requires_close(self, tag):
+        """
+        Returns True if the given tag must be closed to be rendered as a tag.
+        Standalone tags and tags closed by newlines or by another start of the same
+        tag never require a closing tag.
+        """
+        if tag.standalone or tag.newline_closes or tag.same_tag_closes:
+            return False
+        if tag.require_close is None:
+            return self.strict
+        return tag.require_close
+
     def _find_closing_token(self, tag, tokens, pos):
         """
         Given the current tag options, a list of tokens, and the current position
         in the token list, this function will find the position of the closing token
         associated with the specified tag. This may be a closing tag, a newline, or
         simply the end of the list (to ensure tags are closed). This function should
-        return a tuple of the form (end_pos, consume), where consume should indicate
-        whether the ending token should be consumed or not.
+        return a tuple of the form (end_pos, consume, found), where consume should
+        indicate whether the ending token should be consumed or not, and found
+        indicates whether a closing token was actually found (False if the end of
+        the list was reached first).
         """
         embed_count = 0
         block_count = 0
@@ -583,19 +608,19 @@ class Parser:
                 # If for some crazy reason there are embedded tags that both close on
                 # newline, the first newline will automatically close all those nested
                 # tags.
-                return pos, True
+                return pos, True, True
             elif token_type == self.TOKEN_TAG_START and tag_name == tag.tag_name:
                 if tag.same_tag_closes:
-                    return pos, False
+                    return pos, False, True
                 if tag.render_embedded:
                     embed_count += 1
             elif token_type == self.TOKEN_TAG_END and tag_name == tag.tag_name:
                 if embed_count > 0:
                     embed_count -= 1
                 else:
-                    return pos, True
+                    return pos, True, True
             pos += 1
-        return pos, True
+        return pos, True, False
 
     def _link_replace(self, match, **context):
         """
@@ -678,6 +703,22 @@ class Parser:
         replace_cosmetic = (
             self.replace_cosmetic if replace_cosmetic is None else replace_cosmetic
         )
+
+        def _transform_data(text):
+            # Transform text according to the parent tag's options, or the
+            # formatting defaults at the top level.
+            if parent is None:
+                options = (escape_html, replace_links, replace_cosmetic)
+                newlines = transform_newlines
+            else:
+                options = (
+                    parent.escape_html,
+                    parent.replace_links,
+                    parent.replace_cosmetic,
+                )
+                newlines = parent.transform_newlines
+            return self._transform(text, *options, newlines, **context)
+
         idx = 0
         formatted = []
         lt = len(tokens)
@@ -691,7 +732,12 @@ class Parser:
                     )
                 else:
                     # First, find the extent of this tag's tokens.
-                    end, consume = self._find_closing_token(tag, tokens, idx + 1)
+                    end, consume, found = self._find_closing_token(tag, tokens, idx + 1)
+                    if not found and self._requires_close(tag):
+                        # No closing tag, so this is not really a tag at all.
+                        formatted.append(_transform_data(token_text))
+                        idx += 1
+                        continue
                     subtokens = tokens[idx + 1 : end]
                     # If the end tag should not be consumed, back up one (after grabbing
                     # the subtokens).
@@ -736,19 +782,13 @@ class Parser:
                     "\r" if parent is None or parent.transform_newlines else token_text
                 )
             elif token_type == self.TOKEN_DATA:
-                escape = escape_html if parent is None else parent.escape_html
-                links = replace_links if parent is None else parent.replace_links
-                cosmetic = (
-                    replace_cosmetic if parent is None else parent.replace_cosmetic
-                )
-                newlines = (
-                    transform_newlines if parent is None else parent.transform_newlines
-                )
-                formatted.append(
-                    self._transform(
-                        token_text, escape, links, cosmetic, newlines, **context
-                    )
-                )
+                formatted.append(_transform_data(token_text))
+            elif token_type == self.TOKEN_TAG_END and self._requires_close(
+                self.recognized_tags[tag_name][1]
+            ):
+                # A closing tag with no matching opening tag. Show it as text if the
+                # tag requires closing (i.e. strict mode), otherwise drop it.
+                formatted.append(_transform_data(token_text))
             idx += 1
         return "".join(formatted)
 

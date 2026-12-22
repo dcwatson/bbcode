@@ -63,3 +63,6 @@ rendering behavior.
 * `strip=False` - True if leading and trailing whitespace should be stripped inside this tag.
 * `swallow_trailing_newline=False` - True if this tag should swallow the first trailing newline (i.e. for block
   elements).
+* `require_close=None` - True if this tag must be closed to be rendered; otherwise the unmatched opening or closing tag is
+  output as plain text. `None` uses the parser's `strict` setting. Ignored for `standalone`, `newline_closes`, and
+  `same_tag_closes` tags.
