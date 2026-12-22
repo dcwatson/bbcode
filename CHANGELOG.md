@@ -1,3 +1,10 @@
+### Unreleased
+
+* Added a `strict` argument to the `Parser` class and a `require_close` tag option. When enabled, tags with no matching
+  closing tag (and closing tags with no matching opening tag) are output as plain text instead of being closed
+  automatically (#36).
+
+
 ### 1.2.0
 
 * Test on Python 3.9 - 3.13

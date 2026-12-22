@@ -44,6 +44,32 @@ The bbcode ``Parser`` class takes several options when creating:
 * `url_template="<a rel="nofollow" href="{href}">{text}</a>"` - The URL template allows you to customize how urls are
   transformaed into HTML. For instance, to add "target='_blank'", you may use something like:
   `"<a href="{href}" target="_blank">{text}</a>"`
+* `strict=False` - Whether tags must be closed to be rendered. If `True`, an opening tag with no matching closing tag
+  (and a closing tag with no matching opening tag) is output as plain text. See [Strict Mode](#strict-mode).
+
+
+## Strict Mode
+
+By default, a tag that is never closed is closed automatically at the end of its parent tag (or the end of the input),
+and closing tags with no matching opening tag are dropped. This can cause surprising output when text merely looks like
+a tag:
+
+```python
+bbcode.render_html('He said "[I]n the matter of X v Y, X wins".')
+# He said &quot;<em>n the matter of X v Y, X wins&quot;.</em>
+```
+
+With `strict=True`, unmatched tags are left as plain text instead:
+
+```python
+parser = bbcode.Parser(strict=True)
+parser.format('He said "[I]n the matter of X v Y, X wins".')
+# He said &quot;[I]n the matter of X v Y, X wins&quot;.
+```
+
+Tags that never need a closing tag (`standalone`, `newline_closes`, and `same_tag_closes` tags, such as `[hr]` and
+`[*]`) are not affected. Individual tags can opt in or out of this behavior with the `require_close`
+[tag option](formatters.md#custom-tag-options), regardless of the parser's `strict` setting.
 
 
 ## Customizing the Linker

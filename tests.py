@@ -361,3 +361,52 @@ class ParserTests(unittest.TestCase):
     def test_render_html(self):
         html = bbcode.render_html("[b]hello[/b] [i]world[/i]")
         self.assertEqual(html, "<strong>hello</strong> <em>world</em>")
+
+    STRICT_TESTS = (
+        # Issue #36: unclosed tags are left as text.
+        (
+            'He said "[I]n the matter of X v Y, X wins".',
+            "He said &quot;[I]n the matter of X v Y, X wins&quot;.",
+        ),
+        ("[b]hello[/b]", "<strong>hello</strong>"),
+        ("[b]hello [i]world[/i]", "[b]hello <em>world</em>"),
+        ("[b][i]test[/i][/b]", "<strong><em>test</em></strong>"),
+        ("[b][i]test[/b][/i]", "<strong>[i]test</strong>[/i]"),
+        ("[b]over[i]lap[/b]ped[/i]", "<strong>over[i]lap</strong>ped[/i]"),
+        ("[b]x[b]y[/b]", "[b]x<strong>y</strong>"),
+        ("[b]<x>", "[b]&lt;x&gt;"),
+        ("[code]x", "[code]x"),
+        ("[quote][b]x[/quote]", "<blockquote>[b]x</blockquote>"),
+        # Stray closing tags are left as text.
+        ("hello[/i] world", "hello[/i] world"),
+        ("[/asdf][/b]", "[/asdf][/b]"),
+        # Standalone, newline_closes, and same_tag_closes tags are unaffected.
+        ("a[hr]b", "a<hr />b"),
+        ("[list][*]one[*]two[/list]", "<ul><li>one</li><li>two</li></ul>"),
+        ("[list]\n[*]one\n[*]two\n[/list]", "<ul><li>one</li><li>two</li></ul>"),
+        ("[*]hello", "[*]hello<br />"),
+    )
+
+    def test_strict(self):
+        parser = bbcode.Parser(strict=True)
+        for src, expected in self.STRICT_TESTS:
+            self.assertEqual(parser.format(src), expected, src)
+
+    def test_strict_off_by_default(self):
+        self.assertEqual(self.parser.format("[i]n the matter"), "<em>n the matter</em>")
+        self.assertEqual(self.parser.format("hello[/i] world"), "hello world")
+
+    def test_require_close(self):
+        # Opt a single tag into requiring a close on a non-strict parser.
+        parser = bbcode.Parser()
+        parser.add_simple_formatter("i", "<em>%(value)s</em>", require_close=True)
+        self.assertEqual(parser.format("[i]a [b]b"), "[i]a <strong>b</strong>")
+        self.assertEqual(parser.format("a[/i] [/b]"), "a[/i] ")
+        # Opt a single tag out of requiring a close on a strict parser.
+        parser = bbcode.Parser(strict=True)
+        parser.add_simple_formatter("i", "<em>%(value)s</em>", require_close=False)
+        self.assertEqual(parser.format("[i]a [b]b"), "<em>a [b]b</em>")
+        self.assertEqual(parser.format("a[/i] [/b]"), "a [/b]")
+        # Explicitly passing None means use the parser's strict setting.
+        parser.add_simple_formatter("i", "<em>%(value)s</em>", require_close=None)
+        self.assertEqual(parser.format("[i]a"), "[i]a")
