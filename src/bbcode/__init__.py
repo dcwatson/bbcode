@@ -570,7 +570,16 @@ class Parser:
                 # (i.e. a code tag that keeps newlines intact), we need to skip over
                 # that.
                 inner_tag = self.recognized_tags[tag_name][1]
-                if not inner_tag.transform_newlines:
+                # Don't count the tag itself or standalone tags as blocks:
+                # the tag's own nesting is tracked via
+                # same_tag_closes/embed_count below, and tags like [*] or
+                # standalone tags have no closing tag to balance the count,
+                # which would leave block_count > 0 after a nested block ends.
+                if (
+                    tag_name != tag.tag_name
+                    and not inner_tag.standalone
+                    and not inner_tag.transform_newlines
+                ):
                     if token_type == self.TOKEN_TAG_START:
                         block_count += 1
                     else:
@@ -585,12 +594,16 @@ class Parser:
                 # tags.
                 return pos, True
             elif token_type == self.TOKEN_TAG_START and tag_name == tag.tag_name:
-                if tag.same_tag_closes:
+                # A same-tag start inside a nested block (e.g. a [*] inside a
+                # nested [list] or [code]) belongs to that block, so it must
+                # not close this tag; count it as embedded instead so an
+                # explicit closing tag inside the block can be matched.
+                if tag.same_tag_closes and block_count <= 0:
                     return pos, False
                 if tag.render_embedded:
                     embed_count += 1
             elif token_type == self.TOKEN_TAG_END and tag_name == tag.tag_name:
-                if embed_count > 0:
+                if embed_count > 0 and not (tag.same_tag_closes and block_count <= 0):
                     embed_count -= 1
                 else:
                     return pos, True

@@ -19,6 +19,33 @@ class ParserTests(unittest.TestCase):
             "[list=1]\n[*]one\n[*]two\n[/list]",
             '<ol style="list-style-type:decimal;"><li>one</li><li>two</li></ol>',
         ),
+        # Nested lists without newlines: the inner [*] must not close the
+        # outer item, and items after the nested list stay siblings.
+        (
+            "[list][*]a[list][*]b[/list][/list]",
+            "<ul><li>a<ul><li>b</li></ul></li></ul>",
+        ),
+        (
+            "[list][*]a[list][*]b[/list][*]c[/list]",
+            "<ul><li>a<ul><li>b</li></ul></li><li>c</li></ul>",
+        ),
+        (
+            "[list][*]a[list][*]b[*]c[/list][*]d[/list]",
+            "<ul><li>a<ul><li>b</li><li>c</li></ul></li><li>d</li></ul>",
+        ),
+        (
+            "[list][*]a[list][*]b[/*][/list][*]c[/list]",
+            "<ul><li>a<ul><li>b</li></ul></li><li>c</li></ul>",
+        ),
+        (
+            "[list][*]a[list][*]b[/list][/*][*]c[/list]",
+            "<ul><li>a<ul><li>b</li></ul></li><li>c</li></ul>",
+        ),
+        # A [*] inside [code] is literal text, not a new list item.
+        (
+            "[list]\n[*]item [code][*]x[/code]\n[*]two\n[/list]",
+            "<ul><li>item <code>[*]x</code></li><li>two</li></ul>",
+        ),
         ("[*]hello\n[*]world\n", "[*]hello<br />[*]world<br />"),
         (
             "[b][*]hello\n[*]world\n[/b]",
@@ -198,6 +225,22 @@ class ParserTests(unittest.TestCase):
         for src, expected in self.TESTS:
             result = self.parser.format(src)
             self.assertEqual(result, expected)
+
+    def test_standalone_tag_in_list_item(self):
+        # A standalone tag has no closing tag, so even with
+        # transform_newlines=False it must not swallow the next list item.
+        parser = bbcode.Parser()
+        parser.add_simple_formatter(
+            "sep", "<hr/>", standalone=True, transform_newlines=False
+        )
+        self.assertEqual(
+            parser.format("[list][*]a[sep][*]b[/list]"),
+            "<ul><li>a<hr/></li><li>b</li></ul>",
+        )
+        self.assertEqual(
+            parser.format("[list][*]a[sep]\n[*]b[/list]"),
+            "<ul><li>a<hr/></li><li>b</li></ul>",
+        )
 
     def test_max_depth(self):
         limit_one_parser = bbcode.Parser(max_tag_depth=1)
