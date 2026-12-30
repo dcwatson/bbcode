@@ -193,6 +193,9 @@ class Parser:
             context
                 The keyword argument dictionary passed into the format call.
         """
+        kwargs.setdefault("escape_html", self.escape_html)
+        kwargs.setdefault("replace_links", self.replace_links)
+        kwargs.setdefault("replace_cosmetic", self.replace_cosmetic)
         options = TagOptions(tag_name.strip().lower(), **kwargs)
         self.recognized_tags[options.tag_name] = (render_func, options)
 
