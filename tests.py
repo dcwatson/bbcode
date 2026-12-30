@@ -361,3 +361,30 @@ class ParserTests(unittest.TestCase):
     def test_render_html(self):
         html = bbcode.render_html("[b]hello[/b] [i]world[/i]")
         self.assertEqual(html, "<strong>hello</strong> <em>world</em>")
+
+    def test_parser_options_inherited_by_tags(self):
+        parser = bbcode.Parser(replace_cosmetic=False)
+        self.assertEqual(
+            parser.format("[list=1][*](c)[/list]"),
+            '<ol style="list-style-type:decimal;"><li>(c)</li></ol>',
+        )
+        self.assertEqual(
+            parser.format("[b](c) -- ...[/b]"),
+            "<strong>(c) -- ...</strong>",
+        )
+        parser.add_simple_formatter(
+            "fancy", "<span>%(value)s</span>", replace_cosmetic=True
+        )
+        self.assertEqual(parser.format("[fancy](c)[/fancy]"), "<span>&copy;</span>")
+
+        no_escape = bbcode.Parser(escape_html=False)
+        self.assertEqual(
+            no_escape.format("[b]<i>hi</i>[/b]"),
+            "<strong><i>hi</i></strong>",
+        )
+
+        no_links = bbcode.Parser(replace_links=False)
+        self.assertEqual(
+            no_links.format("[b]http://example.com[/b]"),
+            "<strong>http://example.com</strong>",
+        )
